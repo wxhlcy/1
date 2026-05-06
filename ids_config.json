@@ -1,0 +1,28 @@
+{
+  "detection": {
+    "confidence_threshold": 0.7,
+    "enabled_analyzers": [
+      "sql_injection",
+      "xss",
+      "ddos",
+      "brute_force",
+      "path_traversal",
+      "command_injection"
+    ]
+  },
+  "blocking": {
+    "auto_block": true,
+    "block_duration": 3600,
+    "threshold": 5
+  },
+  "notifications": {
+    "enabled": false,
+    "email": "",
+    "webhook_url": ""
+  },
+  "monitoring": {
+    "log_level": "INFO",
+    "max_log_size_mb": 100,
+    "log_retention_days": 30
+  }
+}

@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+
+{% block title %}封禁IP - 入侵检测系统{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <h2>封禁IP管理</h2>
+    <p>查看和管理被封禁的IP地址</p>
+</div>
+
+<div class="page-header">
+    <div>
+        <h3>封禁列表</h3>
+        <p style="color: var(--text-secondary); margin-top: 5px;">当前共 <span id="blockedCount">0</span> 个IP被封禁</p>
+    </div>
+    <div style="display: flex; gap: 10px;">
+        <button class="btn btn-warning" onclick="cleanupBlocked()">清理过期封禁</button>
+        <button class="btn" onclick="showBlockModal()">+ 手动封禁</button>
+    </div>
+</div>
+
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>IP地址</th>
+                <th>封禁时间</th>
+                <th>过期时间</th>
+                <th>封禁原因</th>
+                <th>攻击次数</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody id="blockedTable">
+        </tbody>
+    </table>
+</div>
+
+<div id="blockModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeBlockModal()">&times;</span>
+        <h2>手动封禁IP</h2>
+        <form id="blockForm">
+            <div class="form-group">
+                <label>IP地址</label>
+                <input type="text" id="blockIp" required placeholder="例如：192.168.1.100">
+            </div>
+
+            <div class="form-group">
+                <label>封禁时长（小时）</label>
+                <input type="number" id="blockDuration" value="1" min="1" required>
+            </div>
+
+            <div class="form-group">
+                <label>封禁原因</label>
+                <input type="text" id="blockReason" placeholder="例如：手动封禁">
+            </div>
+
+            <button type="submit" class="btn">封禁</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function loadBlocked() {
+    $.get('/api/blocked', function(data) {
+        if (data.success) {
+            displayBlocked(data.data);
+        }
+    });
+}
+
+function displayBlocked(blocked) {
+    const tbody = $('#blockedTable');
+    tbody.empty();
+
+    $('#blockedCount').text(blocked.length);
+
+    if (blocked.length === 0) {
+        tbody.append('<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">暂无封禁IP</td></tr>');
+        return;
+    }
+
+    blocked.forEach(ip => {
+        const blockedAt = new Date(ip.blocked_at).toLocaleString('zh-CN');
+        const expiresAt = new Date(ip.expires_at).toLocaleString('zh-CN');
+
+        const row = `
+            <tr>
+                <td>${ip.id}</td>
+                <td><strong>${ip.ip}</strong></td>
+                <td>${blockedAt}</td>
+                <td>${expiresAt}</td>
+                <td>${ip.reason || '未知'}</td>
+                <td>${ip.alert_count || 0}</td>
+                <td>
+                    <button class="btn-small btn-success" onclick="unblockIP('${ip.ip}')">解封</button>
+                    <button class="btn-small btn-secondary" onclick="viewAlerts('${ip.ip}')">查看警报</button>
+                </td>
+            </tr>
+        `;
+        tbody.append(row);
+    });
+}
+
+function unblockIP(ip) {
+    if (confirm(`确定要解封IP ${ip} 吗？`)) {
+        $.ajax({
+            url: `/api/blocked/${ip}`,
+            method: 'DELETE',
+            success: function(response) {
+                if (response.success) {
+                    loadBlocked();
+                } else {
+                    alert('解封失败：' + response.message);
+                }
+            }
+        });
+    }
+}
+
+function viewAlerts(ip) {
+    $.get(`/api/alerts/by-ip/${ip}`, function(data) {
+        if (data.success) {
+            let alertInfo = `IP ${ip} 的警报记录：\n\n`;
+            data.data.forEach(alert => {
+                alertInfo += `[${alert.timestamp}] ${alert.attack_type} (${alert.severity})\n`;
+                alertInfo += `详情: ${alert.details}\n\n`;
+            });
+            alert(alertInfo);
+        }
+    });
+}
+
+function cleanupBlocked() {
+    if (confirm('确定要清理所有过期的封禁记录吗？')) {
+        $.ajax({
+            url: '/api/blocked/cleanup',
+            method: 'POST',
+            success: function(response) {
+                if (response.success) {
+                    alert(response.message);
+                    loadBlocked();
+                } else {
+                    alert('清理失败：' + response.message);
+                }
+            }
+        });
+    }
+}
+
+function showBlockModal() {
+    $('#blockModal').css('display', 'block');
+}
+
+function closeBlockModal() {
+    $('#blockModal').css('display', 'none');
+    $('#blockForm')[0].reset();
+}
+
+$('#blockForm').on('submit', function(e) {
+    e.preventDefault();
+
+    const ip = $('#blockIp').val();
+    const durationHours = parseInt($('#blockDuration').val());
+    const reason = $('#blockReason').val() || '手动封禁';
+
+    $.ajax({
+        url: `/api/blocked/${ip}`,
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ reason: reason, duration_hours: durationHours }),
+        success: function(response) {
+            if (response.success) {
+                closeBlockModal();
+                loadBlocked();
+            } else {
+                alert('封禁失败：' + response.message);
+            }
+        }
+    });
+});
+
+loadBlocked();
+setInterval(loadBlocked, 30000);
+</script>
+{% endblock %}

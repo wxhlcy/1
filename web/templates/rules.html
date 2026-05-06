@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+
+{% block title %}规则管理 - 入侵检测系统{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <h2>规则管理</h2>
+    <p>管理自定义检测规则</p>
+</div>
+
+<div class="page-header">
+    <div></div>
+    <button class="btn" onclick="showAddRuleModal()">+ 添加规则</button>
+</div>
+
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>名称</th>
+                <th>类型</th>
+                <th>模式</th>
+                <th>状态</th>
+                <th>创建时间</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody id="rulesTable">
+        </tbody>
+    </table>
+</div>
+
+<div id="addRuleModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeAddRuleModal()">&times;</span>
+        <h2>添加检测规则</h2>
+        <form id="addRuleForm">
+            <div class="form-group">
+                <label>规则名称</label>
+                <input type="text" id="ruleName" required placeholder="例如：恶意脚本检测">
+            </div>
+
+            <div class="form-group">
+                <label>规则类型</label>
+                <select id="ruleType" required>
+                    <option value="regex">正则表达式</option>
+                    <option value="keyword">关键字</option>
+                    <option value="signature">特征码</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>检测模式</label>
+                <textarea id="rulePattern" rows="5" required placeholder="输入匹配模式，例如：<script[^>]*>.*?</script>"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="ruleEnabled" checked>
+                    启用规则
+                </label>
+            </div>
+
+            <button type="submit" class="btn">添加</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function loadRules() {
+    $.get('/api/rules?enabled_only=false', function(data) {
+        if (data.success) {
+            displayRules(data.data);
+        }
+    });
+}
+
+function displayRules(rules) {
+    const tbody = $('#rulesTable');
+    tbody.empty();
+
+    if (rules.length === 0) {
+        tbody.append('<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">暂无规则</td></tr>');
+        return;
+    }
+
+    rules.forEach(rule => {
+        const row = `
+            <tr>
+                <td>${rule.id}</td>
+                <td><strong>${rule.name}</strong></td>
+                <td><span class="badge medium">${rule.type}</span></td>
+                <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;color:var(--text-secondary);">${rule.pattern}</td>
+                <td>
+                    <span class="badge ${rule.enabled ? 'enabled' : 'disabled'}">
+                        ${rule.enabled ? '已启用' : '已禁用'}
+                    </span>
+                </td>
+                <td>${new Date(rule.created_at).toLocaleDateString('zh-CN')}</td>
+                <td>
+                    <button class="btn-small ${rule.enabled ? 'btn-warning' : 'btn-success'}"
+                            onclick="toggleRule(${rule.id}, ${!rule.enabled})">
+                        ${rule.enabled ? '禁用' : '启用'}
+                    </button>
+                    <button class="btn-small btn-danger" onclick="deleteRule(${rule.id})">删除</button>
+                </td>
+            </tr>
+        `;
+        tbody.append(row);
+    });
+}
+
+function toggleRule(ruleId, enable) {
+    $.ajax({
+        url: `/api/rules/${ruleId}`,
+        method: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ enabled: enable }),
+        success: function(response) {
+            if (response.success) {
+                loadRules();
+            } else {
+                alert('更新失败：' + response.message);
+            }
+        }
+    });
+}
+
+function deleteRule(ruleId) {
+    if (confirm('确定要删除此规则吗？')) {
+        $.ajax({
+            url: `/api/rules/${ruleId}`,
+            method: 'DELETE',
+            success: function(response) {
+                if (response.success) {
+                    loadRules();
+                } else {
+                    alert('删除失败：' + response.message);
+                }
+            }
+        });
+    }
+}
+
+function showAddRuleModal() {
+    $('#addRuleModal').css('display', 'block');
+}
+
+function closeAddRuleModal() {
+    $('#addRuleModal').css('display', 'none');
+    $('#addRuleForm')[0].reset();
+}
+
+$('#addRuleForm').on('submit', function(e) {
+    e.preventDefault();
+
+    const ruleData = {
+        name: $('#ruleName').val(),
+        type: $('#ruleType').val(),
+        pattern: $('#rulePattern').val(),
+        enabled: $('#ruleEnabled').is(':checked')
+    };
+
+    $.ajax({
+        url: '/api/rules',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(ruleData),
+        success: function(response) {
+            if (response.success) {
+                closeAddRuleModal();
+                loadRules();
+            } else {
+                alert('添加失败：' + response.message);
+            }
+        }
+    });
+});
+
+loadRules();
+</script>
+{% endblock %}

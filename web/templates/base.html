@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}入侵检测系统{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <div class="container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h1>IDS</h1>
+            </div>
+            <ul class="sidebar-nav">
+                <li><a href="{{ url_for('index') }}" class="{% if request.endpoint == 'index' %}active{% endif %}">仪表板</a></li>
+                <li><a href="{{ url_for('alerts') }}" class="{% if request.endpoint == 'alerts' %}active{% endif %}">警报</a></li>
+                <li><a href="{{ url_for('rules') }}" class="{% if request.endpoint == 'rules' %}active{% endif %}">规则管理</a></li>
+                <li><a href="{{ url_for('blocked') }}" class="{% if request.endpoint == 'blocked' %}active{% endif %}">封禁IP</a></li>
+                <li><a href="{{ url_for('sites') }}" class="{% if request.endpoint == 'sites' %}active{% endif %}">网站管理</a></li>
+                <li><a href="{{ url_for('settings') }}" class="{% if request.endpoint == 'settings' %}active{% endif %}">系统设置</a></li>
+            </ul>
+            <div class="user-info">
+                <div class="user-name" id="currentUsername">加载中...</div>
+                <div class="user-role" id="currentRole">...</div>
+                <button class="logout-btn" onclick="logout()">退出登录</button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    <script>
+    // 全局 AJAX 设置
+    $.ajaxSetup({
+        xhrFields: {
+            withCredentials: true  // 确保所有请求都发送 cookie
+        }
+    });
+
+    function logout() {
+        $.ajax({
+            url: '/api/auth/logout',
+            method: 'POST',
+            success: function() {
+                window.location.href = '/login';
+            }
+        });
+    }
+
+    function loadCurrentUser() {
+        $.get('/api/auth/current', function(data) {
+            if (data.success) {
+                $('#currentUsername').text(data.data.username);
+                $('#currentRole').text('角色: ' + data.data.role);
+            } else {
+                // 只在没有用户信息时跳转到登录页
+                if (!sessionStorage.getItem('user_loaded')) {
+                    window.location.href = '/login';
+                }
+            }
+        }).fail(function() {
+            // 请求失败时不跳转，避免循环
+            console.log('无法获取用户信息');
+        });
+    }
+
+    // 标记用户信息已加载
+    sessionStorage.setItem('user_loaded', 'true');
+
+    loadCurrentUser();
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

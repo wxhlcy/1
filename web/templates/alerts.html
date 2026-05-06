@@ -1,0 +1,399 @@
+{% extends "base.html" %}
+
+{% block title %}警报列表 - 入侵检测系统{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <h2>警报列表</h2>
+    <p>查看和管理安全警报</p>
+</div>
+
+<div class="filters">
+    <h3>筛选</h3>
+    <div class="filter-group">
+        <label>严重程度：</label>
+        <select id="severityFilter" onchange="filterAlerts()">
+            <option value="">全部</option>
+            <option value="critical">严重</option>
+            <option value="high">高危</option>
+            <option value="medium">中等</option>
+            <option value="low">低危</option>
+        </select>
+    </div>
+
+    <div class="filter-group">
+        <label>攻击类型：</label>
+        <select id="attackTypeFilter" onchange="filterAlerts()">
+            <option value="">全部</option>
+            <option value="sql_injection">SQL注入</option>
+            <option value="xss">XSS</option>
+            <option value="ddos">DDoS</option>
+            <option value="brute_force">暴力破解</option>
+            <option value="path_traversal">路径遍历</option>
+            <option value="command_injection">命令注入</option>
+        </select>
+    </div>
+
+    <button class="btn" onclick="refreshAlerts()">刷新</button>
+</div>
+
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>时间</th>
+                <th>来源IP</th>
+                <th>目标IP</th>
+                <th>攻击类型</th>
+                <th>严重程度</th>
+                <th>置信度</th>
+                <th>详情</th>
+                <th>状态</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody id="alertsTable">
+        </tbody>
+    </table>
+</div>
+
+<div id="alertModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal()">&times;</span>
+        <h2>警报详情</h2>
+        <div id="alertDetails"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function formatDateTime(timestamp) {
+    if (!timestamp) return '-';
+    const date = new Date(timestamp);
+    return date.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+    });
+}
+
+function loadAlerts() {
+    const severity = $('#severityFilter').val();
+    const attackType = $('#attackTypeFilter').val();
+
+    $.get('/api/alerts?limit=50', function(data) {
+        if (data.success) {
+            displayAlerts(data.data, severity, attackType);
+        }
+    });
+}
+
+function displayAlerts(alerts, severity, attackType) {
+    const tbody = $('#alertsTable');
+    tbody.empty();
+
+    let filteredAlerts = alerts;
+    if (severity) {
+        filteredAlerts = filteredAlerts.filter(a => a.severity === severity);
+    }
+    if (attackType) {
+        filteredAlerts = filteredAlerts.filter(a => a.attack_type === attackType);
+    }
+
+    if (filteredAlerts.length === 0) {
+        tbody.append('<tr><td colspan="10" style="text-align:center; color: var(--text-muted);">暂无警报记录</td></tr>');
+        return;
+    }
+
+    filteredAlerts.forEach(alert => {
+        const sourceIp = encodeURIComponent(alert.source_ip || '');
+        const actionButton = alert.blocked
+            ? `<button class="btn-small btn-success" onclick="unblockIP('${sourceIp}')">解封</button>`
+            : `<button class="btn-small btn-danger" onclick="blockIP('${sourceIp}')">封禁</button>`;
+        const row = `
+            <tr>
+                <td>${alert.id}</td>
+                <td>${formatDateTime(alert.timestamp)}</td>
+                <td>${escapeHtml(alert.source_ip || '-')}</td>
+                <td>${escapeHtml(alert.target_ip || '-')}</td>
+                <td>${escapeHtml(alert.attack_type || '-')}</td>
+                <td><span class="badge ${alert.severity}">${escapeHtml(alert.severity || '-')}</span></td>
+                <td>${((alert.confidence || 0) * 100).toFixed(1)}%</td>
+                <td><button class="btn-small" onclick="showAlertDetails(${alert.id})">查看</button></td>
+                <td>${alert.blocked ? '<span class="badge blocked">已封禁</span>' : '<span class="badge unblocked">未封禁</span>'}</td>
+                <td>
+                    ${actionButton}
+                    <button class="btn-small btn-danger" onclick="deleteAlert(${alert.id})">删除</button>
+                </td>
+            </tr>
+        `;
+        tbody.append(row);
+    });
+}
+
+function filterAlerts() {
+    loadAlerts();
+}
+
+function refreshAlerts() {
+    loadAlerts();
+}
+
+function showAlertDetails(alertId) {
+    $.get(`/api/alerts/${alertId}`, function(data) {
+        if (data.success) {
+            const alert = data.data;
+            const requestMessage = buildHttpRequestMessage(alert);
+            const responseMessage = buildHttpResponseMessage(alert);
+            const blockedText = alert.blocked ? '已触发封禁' : '未触发封禁';
+            const blockReason = alert.blocked_reason || (alert.blocked ? '达到自动封禁阈值' : '-');
+            const confidence = ((alert.confidence || 0) * 100).toFixed(1);
+            const responseStatus = alert.response_status || '-';
+
+            let detailsHtml = `
+                <div class="alert-summary">
+                    <div class="alert-summary-main">
+                        <div class="alert-title-row">
+                            <span class="alert-id">#${alert.id}</span>
+                            <span class="badge ${alert.severity}">${escapeHtml(alert.attack_type || '-')}</span>
+                            <span class="badge ${alert.severity}">${escapeHtml(alert.severity || '-')}</span>
+                            <span class="alert-time">${formatDateTime(alert.timestamp)}</span>
+                        </div>
+                        <div class="alert-reason">${escapeHtml(alert.details || '-')}</div>
+                    </div>
+                    <div class="alert-metrics">
+                        <div class="metric-card"><span>置信度</span><strong>${confidence}%</strong></div>
+                        <div class="metric-card"><span>封禁状态</span><strong>${escapeHtml(blockedText)}</strong></div>
+                        <div class="metric-card"><span>响应码</span><strong>${escapeHtml(String(responseStatus))}</strong></div>
+                    </div>
+                </div>
+
+                <div class="alert-meta-grid">
+                    <div><span>来源 IP</span><strong>${escapeHtml(alert.source_ip || '-')}</strong></div>
+                    <div><span>目标 IP</span><strong>${escapeHtml(alert.target_ip || '-')}</strong></div>
+                    <div class="wide"><span>封禁原因</span><strong>${escapeHtml(blockReason)}</strong></div>
+                </div>
+
+                <div class="burp-viewer">
+                    ${buildMessagePanel('request', 'Request', requestMessage, alert.request_method || 'GET', requestMessage.path || '/')}
+                    ${buildMessagePanel('response', 'Response', responseMessage, `HTTP ${responseStatus}`, responseMessage.bodySummary)}
+                </div>
+            `;
+            $('#alertDetails').html(detailsHtml);
+            $('#alertModal').show();
+        } else {
+            alert('获取详情失败：' + (data.message || '未知错误'));
+        }
+    }).fail(function(xhr) {
+        alert('获取详情失败：' + (xhr.status === 404 ? '警报不存在' : '服务器错误，请稍后重试'));
+    });
+}
+
+function buildMessagePanel(idPrefix, title, message, pill, subtitle) {
+    return `
+        <section class="burp-panel">
+            <div class="burp-panel-header">
+                <div>
+                    <div class="burp-panel-title">${title}</div>
+                    <div class="burp-panel-subtitle">${escapeHtml(subtitle || '')}</div>
+                </div>
+                <div class="burp-panel-actions">
+                    <span class="burp-pill">${escapeHtml(pill || '')}</span>
+                    <button class="copy-btn" onclick="copyBurpMessage('${idPrefix}', this)">复制</button>
+                </div>
+            </div>
+            <div class="burp-tabs">
+                <button class="burp-tab active" onclick="switchBurpTab('${idPrefix}', 'raw', this)">Raw</button>
+                <button class="burp-tab" onclick="switchBurpTab('${idPrefix}', 'headers', this)">Headers</button>
+                <button class="burp-tab" onclick="switchBurpTab('${idPrefix}', 'body', this)">Body</button>
+            </div>
+            <pre id="${idPrefix}-raw" class="burp-message active">${escapeHtml(message.raw)}</pre>
+            <pre id="${idPrefix}-headers" class="burp-message">${escapeHtml(message.headers)}</pre>
+            <pre id="${idPrefix}-body" class="burp-message">${escapeHtml(message.body)}</pre>
+        </section>
+    `;
+}
+
+function switchBurpTab(prefix, tabName, button) {
+    $(`#${prefix}-raw, #${prefix}-headers, #${prefix}-body`).removeClass('active');
+    $(`#${prefix}-${tabName}`).addClass('active');
+    $(button).siblings().removeClass('active');
+    $(button).addClass('active');
+}
+
+function copyBurpMessage(prefix, button) {
+    const text = $(`#${prefix}-raw`).text();
+    navigator.clipboard.writeText(text).then(function() {
+        const oldText = button.textContent;
+        button.textContent = '已复制';
+        setTimeout(function() {
+            button.textContent = oldText;
+        }, 1200);
+    }).catch(function() {
+        alert('复制失败，请手动选择内容复制');
+    });
+}
+
+function buildHttpRequestMessage(alert) {
+    let pathAndQuery = '/';
+    try {
+        const url = new URL(alert.request_url || 'http://localhost/');
+        pathAndQuery = url.pathname + url.search;
+    } catch (e) {
+        pathAndQuery = alert.request_url || '/';
+    }
+
+    const startLine = `${alert.request_method || 'GET'} ${pathAndQuery} HTTP/1.1`;
+    const headers = parseHeaders(alert.request_headers);
+    const headerText = formatHeaders(headers);
+    const body = alert.request_body || '';
+    const raw = `${startLine}\n${headerText}${headerText ? '\n' : ''}\n${body}`;
+
+    return {
+        raw,
+        headers: `${startLine}\n${headerText || '(无请求头)'}`,
+        body: body || '(无请求体)',
+        path: pathAndQuery
+    };
+}
+
+function buildHttpResponseMessage(alert) {
+    if (!alert.response_status && !alert.response_headers && !alert.response_body) {
+        const missing = '未保存响应内容；可能是旧告警、后端未返回，或请求在转发前被拦截。';
+        return { raw: missing, headers: missing, body: missing };
+    }
+
+    const startLine = `HTTP/1.1 ${alert.response_status || '-'}`;
+    const headers = parseHeaders(alert.response_headers);
+    const headerText = formatHeaders(headers);
+    const body = alert.response_body || '';
+    const raw = `${startLine}\n${headerText}${headerText ? '\n' : ''}\n${body}`;
+
+    return {
+        raw,
+        headers: `${startLine}\n${headerText || '(无响应头)'}`,
+        body: body || '(无响应体)',
+        bodySummary: body ? `${body.length} 字符响应体` : '无响应体'
+    };
+}
+
+function parseHeaders(value) {
+    const parsed = parseMaybeJson(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+}
+
+function formatHeaders(headers) {
+    if (!headers) return '';
+    return Object.entries(headers).map(([key, value]) => `${key}: ${value}`).join('\n');
+}
+
+function parseMaybeJson(value) {
+    if (!value) return null;
+    if (typeof value !== 'string') return value;
+    try {
+        return JSON.parse(value);
+    } catch (e) {
+        return value;
+    }
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+
+function formatJSON(obj) {
+    if (!obj) return '-';
+    if (typeof obj === 'string') {
+        try {
+            const parsed = JSON.parse(obj);
+            return JSON.stringify(parsed, null, 2);
+        } catch {
+            return obj;
+        }
+    }
+    return JSON.stringify(obj, null, 2);
+}
+
+function blockIP(ip) {
+    if (confirm(`确定要封禁IP ${ip} 吗？`)) {
+        $.ajax({
+            url: `/api/blocked/${ip}`,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ reason: 'Manual block from alerts page' }),
+            success: function(response) {
+                if (response.success) {
+                    alert('IP封禁成功！');
+                    refreshAlerts();
+                } else {
+                    alert('封禁失败：' + response.message);
+                }
+            },
+            error: function(xhr) {
+                const response = xhr.responseJSON || {};
+                alert('封禁失败：' + (response.message || '服务器错误，请稍后重试'));
+            }
+        });
+    }
+}
+
+function unblockIP(ip) {
+    if (confirm(`确定要解封IP ${ip} 吗？`)) {
+        $.ajax({
+            url: `/api/blocked/${ip}`,
+            method: 'DELETE',
+            success: function(response) {
+                if (response.success) {
+                    alert('IP解封成功！');
+                    refreshAlerts();
+                } else {
+                    alert('解封失败：' + response.message);
+                }
+            },
+            error: function(xhr) {
+                const response = xhr.responseJSON || {};
+                alert('解封失败：' + (response.message || '服务器错误，请稍后重试'));
+            }
+        });
+    }
+}
+
+function deleteAlert(alertId) {
+    if (confirm(`确定要删除警报 #${alertId} 吗？`)) {
+        $.ajax({
+            url: `/api/alerts/${alertId}`,
+            method: 'DELETE',
+            success: function(response) {
+                if (response.success) {
+                    alert('警报删除成功！');
+                    refreshAlerts();
+                } else {
+                    alert('删除失败：' + response.message);
+                }
+            },
+            error: function(xhr) {
+                const response = xhr.responseJSON || {};
+                alert('删除失败：' + (response.message || '服务器错误，请稍后重试'));
+            }
+        });
+    }
+}
+
+function closeModal() {
+    $('#alertModal').css('display', 'none');
+}
+
+loadAlerts();
+setInterval(loadAlerts, 30000);
+</script>
+{% endblock %}

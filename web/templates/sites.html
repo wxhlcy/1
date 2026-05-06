@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>网站管理 - 入侵检测系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h1>IDS</h1>
+            </div>
+            <ul class="sidebar-nav">
+                <li><a href="{{ url_for('index') }}">仪表板</a></li>
+                <li><a href="{{ url_for('alerts') }}">警报</a></li>
+                <li><a href="{{ url_for('rules') }}">规则管理</a></li>
+                <li><a href="{{ url_for('blocked') }}">封禁IP</a></li>
+                <li><a href="{{ url_for('sites') }}" class="active">网站管理</a></li>
+                <li><a href="{{ url_for('settings') }}">系统设置</a></li>
+            </ul>
+            <div class="user-info">
+                <div class="user-name" id="currentUsername">加载中...</div>
+                <div class="user-role" id="currentRole">...</div>
+                <button class="logout-btn" onclick="logout()">退出登录</button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <div class="content-header">
+                <h2>网站管理</h2>
+                <p>管理和监控受保护的网站</p>
+            </div>
+
+            <div class="page-header">
+                <div class="page-title">网站列表</div>
+                <button class="btn" onclick="showAddSiteModal()">+ 添加网站</button>
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>名称</th>
+                            <th>域名</th>
+                            <th>监听端口</th>
+                            <th>后端地址</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sitesTable">
+                    </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <div id="addSiteModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeAddSiteModal()">&times;</span>
+            <h2>添加网站</h2>
+            <form id="addSiteForm">
+                <div class="form-group">
+                    <label>网站名称</label>
+                    <input type="text" id="siteName" required placeholder="例如：我的网站">
+                </div>
+
+                <div class="form-group">
+                    <label>域名</label>
+                    <input type="text" id="siteDomain" required placeholder="例如：192.168.1.1">
+                </div>
+
+                <div class="form-group">
+                    <label>IDS监听端口</label>
+                    <input type="number" id="listenPort" value="8080" required placeholder="例如：8080">
+                    <small style="color: var(--text-muted);">用户访问此端口，流量会经过IDS检测代理分析</small>
+                </div>
+
+                <div class="form-group">
+                    <label>后端URL</label>
+                    <input type="text" id="backendUrl" required placeholder="http://192.168.1.1:8081" value="http://127.0.0.1:8081">
+                    <small style="color: var(--text-muted);">真实网站的地址</small>
+                </div>
+
+                <button type="submit" class="btn">添加</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+    function loadSites() {
+        $.ajax({
+            url: '/api/sites',
+            method: 'GET',
+            success: function(data) {
+                if (data.success) {
+                    displaySites(data.data);
+                }
+            },
+            error: function(xhr, status, error) {
+                console.error('Load sites error:', {xhr, status, error});
+                // 如果是401未授权,跳转到登录页
+                if (xhr.status === 401) {
+                    console.warn('用户未登录，跳转到登录页');
+                    window.location.href = '/login';
+                }
+            }
+        });
+    }
+
+    function displaySites(sites) {
+        const tbody = $('#sitesTable');
+        tbody.empty();
+
+        if (sites.length === 0) {
+            tbody.append('<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">暂无网站</td></tr>');
+            return;
+        }
+
+        sites.forEach(site => {
+            const isRunning = site.listening;
+            const statusClass = isRunning ? 'online' : 'offline';
+            const statusText = isRunning ? '运行中' : '已停止';
+
+            const row = `
+                <tr>
+                    <td>${site.id}</td>
+                    <td><strong>${site.name}</strong></td>
+                    <td>${site.domain}</td>
+                    <td>${site.listen_port}</td>
+                    <td>${site.backend_url}</td>
+                    <td>
+                        <div class="status-indicator">
+                            <span class="status-dot ${statusClass}"></span>
+                            <span class="status-text">${statusText}</span>
+                        </div>
+                    </td>
+                    <td>
+                        ${site.listening
+                            ? `<button class="btn-small btn-warning" onclick="stopSite(${site.id})">停止</button>`
+                            : `<button class="btn-small btn-success" onclick="startSite(${site.id})">启动</button>`
+                        }
+                        <button class="btn-small btn-secondary" onclick="editSite(${site.id})">编辑</button>
+                        <button class="btn-small btn-danger" onclick="deleteSite(${site.id})">删除</button>
+                    </td>
+                </tr>
+            `;
+            tbody.append(row);
+        });
+    }
+
+    function showAddSiteModal() {
+        $('#addSiteModal').css('display', 'block');
+    }
+
+    function closeAddSiteModal() {
+        $('#addSiteModal').css('display', 'none');
+        $('#addSiteForm')[0].reset();
+    }
+
+    function startSite(siteId) {
+        console.log(`Starting site ${siteId}...`);
+        $.ajax({
+            url: `/api/sites/${siteId}/start`,
+            method: 'POST',
+            success: function(response) {
+                console.log('Start response:', response);
+                if (response.success) {
+                    loadSites();
+                } else {
+                    alert('启动失败: ' + response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                console.error('Start error:', {xhr, status, error});
+                let errorMsg = '启动失败';
+                try {
+                    const response = JSON.parse(xhr.responseText);
+                    errorMsg = response.message || errorMsg;
+                } catch (e) {
+                    errorMsg = `启动失败 (${xhr.status}): ${error}`;
+                }
+                alert(errorMsg);
+
+                // 如果返回401，说明用户被登出了
+                if (xhr.status === 401) {
+                    console.warn('用户未登录，跳转到登录页');
+                    window.location.href = '/login';
+                }
+            }
+        });
+    }
+
+    function stopSite(siteId) {
+        if (confirm('确定要停止此网站的防护吗？')) {
+            console.log(`Stopping site ${siteId}...`);
+            $.ajax({
+                url: `/api/sites/${siteId}/stop`,
+                method: 'POST',
+                success: function(response) {
+                    console.log('Stop response:', response);
+                    if (response.success) {
+                        loadSites();
+                    } else {
+                        alert('停止失败: ' + response.message);
+                    }
+                },
+                error: function(xhr, status, error) {
+                    console.error('Stop error:', {xhr, status, error});
+                    let errorMsg = '停止失败';
+                    try {
+                        const response = JSON.parse(xhr.responseText);
+                        errorMsg = response.message || errorMsg;
+                    } catch (e) {
+                        errorMsg = `停止失败 (${xhr.status}): ${error}`;
+                    }
+                    alert(errorMsg);
+
+                    // 如果返回401，说明用户被登出了
+                    if (xhr.status === 401) {
+                        console.warn('用户未登录，跳转到登录页');
+                        window.location.href = '/login';
+                    }
+                }
+            });
+        }
+    }
+
+    function deleteSite(siteId) {
+        if (confirm('确定要删除此网站吗？此操作不可恢复！')) {
+            $.ajax({
+                url: `/api/sites/${siteId}`,
+                method: 'DELETE',
+                success: function(response) {
+                    if (response.success) {
+                        loadSites();
+                    } else {
+                        alert(response.message);
+                    }
+                },
+                error: function() {
+                    alert('删除失败');
+                }
+            });
+        }
+    }
+
+    function editSite(siteId) {
+        window.location.href = `/sites/${siteId}/config`;
+    }
+
+    function logout() {
+        $.ajax({
+            url: '/api/auth/logout',
+            method: 'POST',
+            success: function() {
+                window.location.href = '/login';
+            }
+        });
+    }
+
+    function loadCurrentUser() {
+        $.get('/api/auth/current', function(data) {
+            if (data.success) {
+                $('#currentUsername').text(data.data.username);
+                $('#currentRole').text('角色: ' + data.data.role);
+            } else {
+                window.location.href = '/login';
+            }
+        });
+    }
+
+    $('#addSiteForm').on('submit', function(e) {
+        e.preventDefault();
+
+        const siteData = {
+            name: $('#siteName').val(),
+            domain: $('#siteDomain').val(),
+            listen_port: parseInt($('#listenPort').val()),
+            backend_url: $('#backendUrl').val()
+        };
+
+        console.log('Adding site:', siteData);
+        console.log('Session check before request - document.cookie:', document.cookie);
+
+        $.ajax({
+            url: '/api/sites',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(siteData),
+            success: function(response) {
+                console.log('Add site response:', response);
+                if (response.success) {
+                    closeAddSiteModal();
+                    loadSites();
+                } else {
+                    alert('添加失败: ' + response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                console.error('Add site error:', {xhr, status, error});
+                console.error('Response text:', xhr.responseText);
+
+                // 如果是401未授权,跳转到登录页
+                if (xhr.status === 401) {
+                    alert('您未登录或登录已过期,请重新登录');
+                    window.location.href = '/login';
+                    return;
+                }
+
+                let errorMsg = '添加失败';
+                try {
+                    const response = JSON.parse(xhr.responseText);
+                    errorMsg = response.message || errorMsg;
+                } catch (e) {
+                    errorMsg = `添加失败 (${xhr.status}): ${error}`;
+                }
+                alert(errorMsg);
+            }
+        });
+    });
+
+    loadCurrentUser();
+    loadSites();
+    setInterval(loadSites, 10000);
+    </script>
+</body>
+</html>

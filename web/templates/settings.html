@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统设置 - 入侵检测系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h1>IDS</h1>
+            </div>
+            <ul class="sidebar-nav">
+                <li><a href="{{ url_for('index') }}">仪表板</a></li>
+                <li><a href="{{ url_for('alerts') }}">警报</a></li>
+                <li><a href="{{ url_for('rules') }}">规则管理</a></li>
+                <li><a href="{{ url_for('blocked') }}">封禁IP</a></li>
+                <li><a href="{{ url_for('sites') }}">网站管理</a></li>
+                <li><a href="{{ url_for('settings') }}" class="active">系统设置</a></li>
+            </ul>
+            <div class="user-info">
+                <div class="user-name" id="currentUsername">加载中...</div>
+                <div class="user-role" id="currentRole">...</div>
+                <button class="logout-btn" onclick="logout()">退出登录</button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <div class="content-header">
+                <h2>系统设置</h2>
+                <p>配置系统参数和检测规则</p>
+            </div>
+
+            <!-- 检测配置 -->
+            <div class="settings-section">
+                <h3>检测配置</h3>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>置信度阈值</h4>
+                        <p>设置检测攻击的置信度阈值，范围0-1</p>
+                    </div>
+                    <div class="setting-control">
+                        <input type="range" id="confidenceThreshold" min="0" max="1" step="0.1"
+                               value="{{ detection_config.get('confidence_threshold', 0.7) }}"
+                               onchange="updateDetectionConfig()">
+                        <span id="confidenceValue">{{ detection_config.get('confidence_threshold', 0.7) }}</span>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>启用的检测器</h4>
+                        <p>选择要启用的攻击类型检测器</p>
+                    </div>
+                    <div class="setting-control">
+                        <select id="enabledAnalyzers" multiple>
+                            <option value="sql_injection" {{ 'selected' if 'sql_injection' in detection_config.get('enabled_analyzers', []) else '' }}>SQL注入</option>
+                            <option value="xss" {{ 'selected' if 'xss' in detection_config.get('enabled_analyzers', []) else '' }}>XSS攻击</option>
+                            <option value="ddos" {{ 'selected' if 'ddos' in detection_config.get('enabled_analyzers', []) else '' }}>DDoS攻击</option>
+                            <option value="brute_force" {{ 'selected' if 'brute_force' in detection_config.get('enabled_analyzers', []) else '' }}>暴力破解</option>
+                            <option value="path_traversal" {{ 'selected' if 'path_traversal' in detection_config.get('enabled_analyzers', []) else '' }}>路径遍历</option>
+                            <option value="command_injection" {{ 'selected' if 'command_injection' in detection_config.get('enabled_analyzers', []) else '' }}>命令注入</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 封禁配置 -->
+            <div class="settings-section">
+                <h3>封禁配置</h3>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>自动封禁</h4>
+                        <p>是否自动封禁检测到攻击的IP</p>
+                    </div>
+                    <div class="setting-control">
+                        <label>
+                            <input type="checkbox" id="autoBlock"
+                                   {{ 'checked' if blocking_config.get('auto_block') else '' }}
+                                   onchange="updateBlockingConfig()">
+                            启用自动封禁
+                        </label>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>封禁时长（秒）</h4>
+                        <p>IP被自动封禁的持续时间</p>
+                    </div>
+                    <div class="setting-control">
+                        <input type="number" id="blockDuration" min="60" step="60"
+                               value="{{ blocking_config.get('block_duration', 3600) }}"
+                               onchange="updateBlockingConfig()">
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>封禁阈值</h4>
+                        <p>触发封禁所需的攻击次数</p>
+                    </div>
+                    <div class="setting-control">
+                        <input type="number" id="blockThreshold" min="1"
+                               value="{{ blocking_config.get('threshold', 5) }}"
+                               onchange="updateBlockingConfig()">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 通知配置 -->
+            <div class="settings-section">
+                <h3>通知配置</h3>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>启用通知</h4>
+                        <p>是否发送攻击通知</p>
+                    </div>
+                    <div class="setting-control">
+                        <label>
+                            <input type="checkbox" id="notificationEnabled"
+                                   {{ 'checked' if notification_config.get('enabled') else '' }}
+                                   onchange="updateNotificationConfig()">
+                            启用通知
+                        </label>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>通知邮箱</h4>
+                        <p>接收通知的邮箱地址</p>
+                    </div>
+                    <div class="setting-control">
+                        <input type="email" id="notificationEmail"
+                               value="{{ notification_config.get('email', '') }}"
+                               placeholder="example@email.com"
+                               onchange="updateNotificationConfig()">
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <h4>Webhook URL</h4>
+                        <p>发送通知的Webhook地址</p>
+                    </div>
+                    <div class="setting-control">
+                        <input type="url" id="webhookUrl"
+                               value="{{ notification_config.get('webhook_url', '') }}"
+                               placeholder="https://..."
+                               onchange="updateNotificationConfig()">
+                    </div>
+                </div>
+            </div>
+
+            <div class="page-header" style="margin-top: 30px; border-top: 1px solid var(--border-color); padding-top: 20px;">
+                <div></div>
+                <button class="btn btn-danger" onclick="resetConfig()">重置为默认配置</button>
+            </div>
+        </main>
+    </div>
+
+    <script>
+    function updateDetectionConfig() {
+        const config = {
+            confidence_threshold: parseFloat($('#confidenceThreshold').val()),
+            enabled_analyzers: $('#enabledAnalyzers').val() || []
+        };
+
+        $('#confidenceValue').text(config.confidence_threshold);
+
+        saveConfig('/api/settings/detection', config);
+    }
+
+    function updateBlockingConfig() {
+        const config = {
+            auto_block: $('#autoBlock').is(':checked'),
+            block_duration: parseInt($('#blockDuration').val()),
+            threshold: parseInt($('#blockThreshold').val())
+        };
+
+        saveConfig('/api/settings/blocking', config);
+    }
+
+    function updateNotificationConfig() {
+        const config = {
+            enabled: $('#notificationEnabled').is(':checked'),
+            email: $('#notificationEmail').val(),
+            webhook_url: $('#webhookUrl').val()
+        };
+
+        saveConfig('/api/settings/notifications', config);
+    }
+
+    function saveConfig(url, config) {
+        $.ajax({
+            url: url,
+            method: 'PUT',
+            contentType: 'application/json',
+            data: JSON.stringify(config),
+            success: function(response) {
+                if (response.success) {
+                    // 配置保存成功，可以显示提示
+                    console.log('配置已保存');
+                }
+            },
+            error: function() {
+                alert('配置保存失败');
+            }
+        });
+    }
+
+    function resetConfig() {
+        if (confirm('确定要重置所有配置为默认值吗？此操作不可恢复！')) {
+            $.ajax({
+                url: '/api/settings/reset',
+                method: 'POST',
+                success: function(response) {
+                    if (response.success) {
+                        alert('配置已重置');
+                        location.reload();
+                    } else {
+                        alert(response.message);
+                    }
+                },
+                error: function() {
+                    alert('重置失败');
+                }
+            });
+        }
+    }
+
+    function logout() {
+        $.ajax({
+            url: '/api/auth/logout',
+            method: 'POST',
+            success: function() {
+                window.location.href = '/login';
+            }
+        });
+    }
+
+    function loadCurrentUser() {
+        $.get('/api/auth/current', function(data) {
+            if (data.success) {
+                $('#currentUsername').text(data.data.username);
+                $('#currentRole').text('角色: ' + data.data.role);
+            } else {
+                window.location.href = '/login';
+            }
+        });
+    }
+
+    loadCurrentUser();
+    </script>
+</body>
+</html>

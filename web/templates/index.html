@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+
+{% block title %}仪表板 - 入侵检测系统{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <h2>仪表板</h2>
+    <p>系统概览和实时监控</p>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card primary">
+        <h3>总警报数</h3>
+        <p class="stat-value">{{ statistics.total_alerts }}</p>
+        <span class="stat-label">历史总计</span>
+    </div>
+
+    <div class="stat-card warning">
+        <h3>今日警报</h3>
+        <p class="stat-value">{{ statistics.today_alerts }}</p>
+        <span class="stat-label">24小时内</span>
+        <div class="stat-trend">
+            <span class="up">↑ 实时更新</span>
+        </div>
+    </div>
+
+    <div class="stat-card danger">
+        <h3>已封禁IP</h3>
+        <p class="stat-value">{{ block_stats.total_blocked }}</p>
+        <span class="stat-label">当前封禁中</span>
+    </div>
+
+    <div class="stat-card purple">
+        <h3>总攻击数</h3>
+        <p class="stat-value">{{ block_stats.total_attacks }}</p>
+        <span class="stat-label">累计攻击</span>
+    </div>
+</div>
+
+<div class="charts-row">
+    <div class="chart-container">
+        <h3>攻击类型分布</h3>
+        <canvas id="attackTypeChart"></canvas>
+    </div>
+
+    <div class="chart-container">
+        <h3>警报严重程度</h3>
+        <canvas id="severityChart"></canvas>
+    </div>
+</div>
+
+<div class="charts-row">
+    <div class="chart-container">
+        <h3>最近24小时攻击趋势</h3>
+        <canvas id="trendChart"></canvas>
+    </div>
+</div>
+
+<div class="table-container">
+    <div style="padding: 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+        <h3 style="margin: 0;">最近警报</h3>
+        <a href="{{ url_for('alerts') }}" class="btn btn-small">查看全部</a>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>时间</th>
+                <th>来源IP</th>
+                <th>攻击类型</th>
+                <th>严重程度</th>
+                <th>置信度</th>
+                <th>状态</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody id="recentAlertsTable">
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// 攻击类型分布图
+const attackTypeData = {{ statistics.by_type | tojson }};
+const attackTypeLabels = Object.keys(attackTypeData);
+const attackTypeValues = Object.values(attackTypeData);
+
+new Chart(document.getElementById('attackTypeChart'), {
+    type: 'doughnut',
+    data: {
+        labels: attackTypeLabels,
+        datasets: [{
+            data: attackTypeValues,
+            backgroundColor: [
+                '#58a6ff',
+                '#a371f7',
+                '#3fb950',
+                '#d29922',
+                '#da3633',
+                '#8b949e'
+            ],
+            borderColor: 'transparent'
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: {
+                position: 'right',
+                labels: {
+                    color: '#e6edf3'
+                }
+            }
+        }
+    }
+});
+
+// 严重程度分布图
+const severityData = {
+    'critical': 15,
+    'high': 30,
+    'medium': 35,
+    'low': 20
+};
+
+new Chart(document.getElementById('severityChart'), {
+    type: 'polarArea',
+    data: {
+        labels: ['严重', '高危', '中等', '低危'],
+        datasets: [{
+            data: [severityData.critical, severityData.high, severityData.medium, severityData.low],
+            backgroundColor: [
+                'rgba(218, 54, 51, 0.7)',
+                'rgba(210, 153, 34, 0.7)',
+                'rgba(163, 113, 247, 0.7)',
+                'rgba(88, 166, 255, 0.7)'
+            ]
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: {
+                position: 'right',
+                labels: {
+                    color: '#e6edf3'
+                }
+            }
+        },
+        scales: {
+            r: {
+                grid: {
+                    color: 'rgba(255, 255, 255, 0.1)'
+                },
+                ticks: {
+                    color: '#8b949e'
+                }
+            }
+        }
+    }
+});
+
+// 趋势图
+const trend = {{ statistics.trend | tojson }};
+const hours = trend.map(item => item.label);
+const trendData = trend.map(item => item.count);
+
+new Chart(document.getElementById('trendChart'), {
+    type: 'line',
+    data: {
+        labels: hours,
+        datasets: [{
+            label: '攻击次数',
+            data: trendData,
+            borderColor: '#58a6ff',
+            backgroundColor: 'rgba(88, 166, 255, 0.1)',
+            fill: true,
+            tension: 0.4
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: {
+                labels: {
+                    color: '#e6edf3'
+                }
+            }
+        },
+        scales: {
+            y: {
+                beginAtZero: true,
+                grid: {
+                    color: 'rgba(255, 255, 255, 0.1)'
+                },
+                ticks: {
+                    color: '#8b949e'
+                }
+            },
+            x: {
+                grid: {
+                    display: false
+                },
+                ticks: {
+                    color: '#8b949e'
+                }
+            }
+        }
+    }
+});
+
+function formatDateTime(timestamp) {
+    if (!timestamp) return '-';
+    const date = new Date(timestamp);
+    return date.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+    });
+}
+
+// 加载最近警报
+function loadRecentAlerts() {
+    $.get('/api/alerts?limit=5', function(data) {
+        if (data.success) {
+            const tbody = $('#recentAlertsTable');
+            tbody.empty();
+
+            if (data.data.length === 0) {
+                tbody.append('<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">暂无警报记录</td></tr>');
+                return;
+            }
+
+            data.data.forEach(alert => {
+                const row = `
+                    <tr>
+                        <td>${formatDateTime(alert.timestamp)}</td>
+                        <td>${alert.source_ip}</td>
+                        <td>${alert.attack_type}</td>
+                        <td><span class="badge ${alert.severity}">${alert.severity}</span></td>
+                        <td>${(alert.confidence * 100).toFixed(1)}%</td>
+                        <td>${alert.blocked ? '<span class="badge blocked">已封禁</span>' : '<span class="badge unblocked">未封禁</span>'}</td>
+                        <td>
+                            <button class="btn-small btn-danger" onclick="blockIP('${alert.source_ip}')">封禁</button>
+                        </td>
+                    </tr>
+                `;
+                tbody.append(row);
+            });
+        }
+    });
+}
+
+function blockIP(ip) {
+    if (confirm(`确定要封禁IP ${ip} 吗？`)) {
+        $.ajax({
+            url: `/api/blocked/${ip}`,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ reason: 'Manual block from dashboard' }),
+            success: function(response) {
+                if (response.success) {
+                    alert('IP封禁成功！');
+                    loadRecentAlerts();
+                } else {
+                    alert('封禁失败：' + response.message);
+                }
+            }
+        });
+    }
+}
+
+loadRecentAlerts();
+setInterval(loadRecentAlerts, 30000);
+</script>
+{% endblock %}

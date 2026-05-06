@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - 入侵检测系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-box">
+            <h1>IDS</h1>
+            <p>入侵检测系统</p>
+
+            <form class="login-form" id="loginForm">
+                <div class="form-group">
+                    <label>用户名</label>
+                    <input type="text" id="username" name="username" required
+                           placeholder="请输入用户名" autocomplete="username">
+                </div>
+
+                <div class="form-group">
+                    <label>密码</label>
+                    <input type="password" id="password" name="password" required
+                           placeholder="请输入密码" autocomplete="current-password">
+                </div>
+
+                <button type="submit" class="btn">登录</button>
+            </form>
+
+            <div class="login-footer">
+                <p>忘记密码请联系管理员</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script>
+    $('#loginForm').on('submit', function(e) {
+        e.preventDefault();
+
+        const username = $('#username').val();
+        const password = $('#password').val();
+
+        $.ajax({
+            url: '/api/auth/login',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ username: username, password: password }),
+            success: function(response) {
+                if (response.success) {
+                    window.location.href = '/';
+                } else {
+                    alert(response.message);
+                }
+            },
+            error: function(xhr) {
+                const response = xhr.responseJSON || { message: '登录失败，请稍后重试' };
+                alert(response.message);
+            }
+        });
+    });
+    </script>
+</body>
+</html>
